@@ -16,6 +16,20 @@ public sealed class RegistrationTests
         => Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddPgmq(_ => { }));
 
     [Fact]
+    public void Serializer_options_Should_start_as_the_defaults_and_not_be_null()
+    {
+        PgmqOptions options = new();
+
+        Assert.True(options.JsonSerializerOptions.AllowOutOfOrderMetadataProperties);
+        Assert.NotSame(options.JsonSerializerOptions, new PgmqOptions().JsonSerializerOptions);
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddPgmq(o =>
+        {
+            o.ConnectionString = Unreachable;
+            o.JsonSerializerOptions = null!;
+        }));
+    }
+
+    [Fact]
     public void Database_Should_replace_the_database_of_the_connection_string_and_keep_the_rest()
     {
         PgmqOptions options = new() { ConnectionString = Unreachable, Database = "transport" };

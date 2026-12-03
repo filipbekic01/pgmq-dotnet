@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -25,14 +26,32 @@ public sealed class PgmqPublisher : IPgmqPublisher
     {
     }
 
+    /// <param name="dataSource">The database with the pgmq extension.</param>
+    /// <param name="topology">Which queues each message type goes to.</param>
+    /// <param name="logger">Notes messages that no queue is subscribed to.</param>
+    /// <param name="serializerOptions">
+    /// How messages are written as JSON, in place of Pgmq's own options. Whatever reads the messages needs the same.
+    /// </param>
+    public PgmqPublisher(NpgsqlDataSource dataSource, PgmqTopology topology, ILogger<PgmqPublisher> logger,
+        JsonSerializerOptions serializerOptions)
+        : this(new PgmqSender(dataSource ?? throw new ArgumentNullException(nameof(dataSource))), topology, logger,
+            ServerEndpoint.Of(dataSource),
+            new MessageSerializer(serializerOptions ?? throw new ArgumentNullException(nameof(serializerOptions))))
+    {
+    }
+
     internal PgmqPublisher(IPgmqSender client, PgmqTopology topology, ILogger<PgmqPublisher> logger,
-        ServerEndpoint server = default)
+        ServerEndpoint server = default, MessageSerializer? serializer = null)
     {
         _server = server;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _topology = topology ?? throw new ArgumentNullException(nameof(topology));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        Serializer = serializer ?? MessageSerializer.Default;
     }
+
+    /// <summary>How this publisher writes messages, and how the worker that sends through it reads them.</summary>
+    internal MessageSerializer Serializer { get; }
 
     private static readonly PgmqPublishOptions NoOptions = new();
 
@@ -41,7 +60,7 @@ public sealed class PgmqPublisher : IPgmqPublisher
     /// consumer's outbox goes out together with the delete of its message.
     /// </summary>
     internal PgmqPublisher InTransaction(NpgsqlTransaction transaction)
-        => new(new PgmqSender(transaction), _topology, _logger, _server);
+        => new(new PgmqSender(transaction), _topology, _logger, _server, Serializer);
 
     /// <inheritdoc />
     public Task PublishAsync<TMessage>(TMessage message, CancellationToken cancellationToken = default)
@@ -86,7 +105,7 @@ public sealed class PgmqPublisher : IPgmqPublisher
 
         await TraceSendAsync(messageName, messageName, batch.Length, queues, async () =>
         {
-            string[] bodies = [.. batch.Select(m => MessageSerializer.Serialize(m, typeof(TMessage)))];
+            string[] bodies = [.. batch.Select(m => Serializer.Serialize(m, typeof(TMessage)))];
             DateTimeOffset? deliverAt = DeliverAt(delay);
 
             await FanOutAsync(queues, async (client, queue) =>
@@ -133,7 +152,7 @@ public sealed class PgmqPublisher : IPgmqPublisher
 
         return await TraceSendAsync(routingKey, MessageNames.Of(typeof(TMessage)), 1, queues: null, async () =>
         {
-            int sent = await _client.SendTopicAsync(routingKey, MessageSerializer.Serialize(message, typeof(TMessage)),
+            int sent = await _client.SendTopicAsync(routingKey, Serializer.Serialize(message, typeof(TMessage)),
                 NewHeaders(typeof(TMessage), options).ToDictionary(), delaySeconds, cancellationToken);
 
             // pgmq says how many queues matched, not which: count the copies under the routing key.
@@ -166,7 +185,7 @@ public sealed class PgmqPublisher : IPgmqPublisher
         return await TraceSendAsync(routingKey, MessageNames.Of(typeof(TMessage)), batch.Length, queues: null,
             async () =>
             {
-                string[] bodies = [.. batch.Select(m => MessageSerializer.Serialize(m, typeof(TMessage)))];
+                string[] bodies = [.. batch.Select(m => Serializer.Serialize(m, typeof(TMessage)))];
                 IReadOnlyDictionary<string, object>[] headers =
                     [.. batch.Select(_ => NewHeaders(typeof(TMessage), options).ToDictionary())];
 
@@ -193,7 +212,7 @@ public sealed class PgmqPublisher : IPgmqPublisher
     {
         await TraceSendAsync(queueName, MessageNames.Of(messageType), 1, queues: null, async () =>
         {
-            await SendAsync(queueName, MessageSerializer.Serialize(message, messageType),
+            await SendAsync(queueName, Serializer.Serialize(message, messageType),
                 MessageHeaders.New(messageType, redeliveryCount, messageId, groupId, headers), delay,
                 cancellationToken);
             return 0;
@@ -213,7 +232,7 @@ public sealed class PgmqPublisher : IPgmqPublisher
 
         await TraceSendAsync(messageName, messageName, 1, queues, async () =>
         {
-            string body = MessageSerializer.Serialize(message, messageType);
+            string body = Serializer.Serialize(message, messageType);
             DateTimeOffset? deliverAt = DeliverAt(delay);
 
             await FanOutAsync(queues,

@@ -45,7 +45,8 @@ public static class PgmqServiceCollectionExtensions
         services.TryAddSingleton(sp => sp.GetRequiredService<ConsumerRegistry>().Topology);
         services.TryAddSingleton<PgmqStatus>();
         services.TryAddSingleton(sp => new PgmqPublisher(sp.GetRequiredService<PgmqDatabase>().DataSource,
-            sp.GetRequiredService<PgmqTopology>(), sp.GetRequiredService<ILogger<PgmqPublisher>>()));
+            sp.GetRequiredService<PgmqTopology>(), sp.GetRequiredService<ILogger<PgmqPublisher>>(),
+            options.JsonSerializerOptions));
         services.TryAddSingleton<IPgmqPublisher>(sp => sp.GetRequiredService<PgmqPublisher>());
 
         // Setup first: hosted services start in order, so the worker knows whether Pgmq is there.

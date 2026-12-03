@@ -5,6 +5,17 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `PgmqOptions.JsonSerializerOptions`: how messages are written and read as JSON. It starts as Pgmq's own options,
+  to change or replace. `PgmqPublisher` has a constructor that takes the options too.
+
+### Fixed
+
+- A `[JsonPolymorphic]` message is read again. PGMQ keeps a message as `jsonb`, which reorders an object's keys, so
+  the `$type` discriminator came back after other properties and System.Text.Json refused it; the message was
+  archived without running. Pgmq's options now set `AllowOutOfOrderMetadataProperties`.
+
 ## [2.6.0] - 2026-11-17
 
 ### Changed
