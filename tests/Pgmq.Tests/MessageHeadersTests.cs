@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Pgmq.Tests;
 
@@ -60,13 +62,42 @@ public sealed class MessageHeadersTests
     {
         Unpinned message = new(42, "text", Kind.Second);
 
-        object back = MessageSerializer.Deserialize(MessageSerializer.Serialize(message, typeof(Unpinned)), typeof(Unpinned));
+        object back = MessageSerializer.Default.Deserialize(MessageSerializer.Default.Serialize(message, typeof(Unpinned)),
+            typeof(Unpinned));
 
         Assert.Equal(message, back);
     }
 
+    [Fact]
+    public void A_polymorphic_message_Should_be_read_with_its_discriminator_out_of_place()
+    {
+        // What jsonb hands back: it orders an object's keys itself, shortest first.
+        const string stored = """{"id":7,"$type":"circle","radius":2}""";
+
+        object back = MessageSerializer.Default.Deserialize(stored, typeof(Shape));
+
+        Assert.Equal(new Circle(7, 2), back);
+    }
+
+    [Fact]
+    public void A_serializer_Should_write_and_read_with_the_options_it_was_given()
+    {
+        MessageSerializer serializer = new(new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });
+
+        string json = serializer.Serialize(new Unpinned(42, "text", Kind.Second), typeof(Unpinned));
+
+        Assert.Equal("""{"number":42,"text":"text","kind":1}""", json);
+        Assert.Equal(new Unpinned(42, "text", Kind.Second), serializer.Deserialize(json, typeof(Unpinned)));
+    }
+
     [MessageName("pinned")]
     public sealed record Pinned;
+
+    [JsonPolymorphic]
+    [JsonDerivedType(typeof(Circle), "circle")]
+    public abstract record Shape(int Id);
+
+    public sealed record Circle(int Id, int Radius) : Shape(Id);
 
     public sealed record Unpinned(int Number, string Text, Kind Kind);
 

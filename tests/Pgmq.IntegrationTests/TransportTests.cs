@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Pgmq.IntegrationTests;
 
@@ -426,6 +428,34 @@ public sealed class TransportTests(PgmqFixture db) : IClassFixture<PgmqFixture>
     }
 
     [Fact]
+    public async Task A_polymorphic_message_Should_survive_jsonb_reordering_its_keys()
+    {
+        await using TransportHarness harness = await StartAsync(typeof(AnimalConsumer));
+
+        // jsonb puts "id" and "name" before "$type", which was written first.
+        await harness.Bus.PublishAsync<Animal>(new Dog(1, "Rex"), Ct);
+
+        await Eventually.HoldsAsync(() => _probe.Deliveries.Count == 1, Within, "handled");
+        Assert.Equal(new Dog(1, "Rex"), _probe.Deliveries.Single().Message);
+        await AssertEmptyAsync("t_animal");
+        Assert.Equal(0, await db.ArchivedAsync("t_animal"));
+    }
+
+    [Fact]
+    public async Task Serializer_options_of_the_application_Should_write_and_read_every_message()
+    {
+        await using TransportHarness harness = await StartAsync(
+            o => o.JsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower },
+            typeof(SnakeConsumer), typeof(SnakeFilteredConsumer));
+
+        await harness.Bus.PublishAsync(new SnakeMessage(OrderNumber: 12), Ct);
+
+        // The filter names the property as these options write it, so its queue reads the message too.
+        await Eventually.HoldsAsync(() => _probe.Deliveries.Count == 2, Within, "handled by both");
+        Assert.All(_probe.Deliveries, d => Assert.Equal(new SnakeMessage(12), d.Message));
+    }
+
+    [Fact]
     public async Task Every_read_loop_Should_stay_alive_while_running()
     {
         await using TransportHarness harness =
@@ -704,6 +734,45 @@ public sealed class TransportTests(PgmqFixture db) : IClassFixture<PgmqFixture>
             return context.RedeliveryCount == 0
                 ? context.RedeliverAsync(TimeSpan.FromMilliseconds(200))
                 : Task.CompletedTask;
+        }
+    }
+
+    [JsonPolymorphic]
+    [JsonDerivedType(typeof(Dog), "dog")]
+    public abstract record Animal(int Id);
+
+    public sealed record Dog(int Id, string Name) : Animal(Id);
+
+    [QueueName("t_animal")]
+    public sealed class AnimalConsumer(Probe probe) : IPgmqConsumer<Animal>
+    {
+        public Task HandleAsync(PgmqConsumeContext<Animal> context, CancellationToken cancellationToken)
+        {
+            probe.Record(nameof(AnimalConsumer), context.Message, context);
+            return Task.CompletedTask;
+        }
+    }
+
+    public sealed record SnakeMessage(int OrderNumber);
+
+    [QueueName("t_snake")]
+    public sealed class SnakeConsumer(Probe probe) : IPgmqConsumer<SnakeMessage>
+    {
+        public Task HandleAsync(PgmqConsumeContext<SnakeMessage> context, CancellationToken cancellationToken)
+        {
+            probe.Record(nameof(SnakeConsumer), context.Message, context);
+            return Task.CompletedTask;
+        }
+    }
+
+    [QueueName("t_snake_filtered")]
+    [ConsumerOptions(Filter = """{"order_number":12}""")]
+    public sealed class SnakeFilteredConsumer(Probe probe) : IPgmqConsumer<SnakeMessage>
+    {
+        public Task HandleAsync(PgmqConsumeContext<SnakeMessage> context, CancellationToken cancellationToken)
+        {
+            probe.Record(nameof(SnakeFilteredConsumer), context.Message, context);
+            return Task.CompletedTask;
         }
     }
 }

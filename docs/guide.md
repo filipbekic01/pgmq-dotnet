@@ -139,7 +139,8 @@ int queues = await publisher.PublishToTopicAsync("orders.eu.created", new OrderC
 ```
 
 A queue gets its type when it is created. An existing queue keeps its type, and a warning is logged if the consumer
-asks for a different one. Filters match the JSON body as it is serialized, with camelCase property names.
+asks for a different one. Filters match the JSON body as it is serialized: with camelCase property names, unless
+[`JsonSerializerOptions`](#serialization) says otherwise.
 
 ### Waking up: notifications and the sweeper
 
@@ -268,6 +269,7 @@ the version in `PgmqMigrator.EmbeddedVersion`. `PgmqMigrator` can also be used w
 | `LongPollTimeout` | `null` | Obsolete and ignored; the sweeper replaced long polling. |
 | `QueueMetricsInterval` | `null` | How often to read queue depth and oldest message age for the `pgmq.queue.*` gauges. Off by default. |
 | `UnavailableHealthStatus` / `StalledHealthStatus` | `Unhealthy` | Use `Degraded` to keep a pod in service. |
+| `JsonSerializerOptions` | web defaults, enums as strings | How messages are written and read as JSON. See [Serialization](#serialization). |
 
 A consumer's queue, concurrency, timeout, read mode, queue type, filter and at-most-once setting come from
 `AddPgmqConsumer<T>(c => ...)`, then `[QueueName]`, `[ConsumerOptions]` and `[TopicBinding]`, then these defaults. Pin queue names with `[QueueName]` and message names with `[MessageName]`
@@ -284,6 +286,25 @@ public sealed class OrderHandler : IPgmqConsumer<OrderPlaced> { ... }
 ```
 
 Add `services.AddHealthChecks().AddPgmq()` for the health check.
+
+### Serialization
+
+Messages are written and read with System.Text.Json. `JsonSerializerOptions` starts as Pgmq's own options: web
+defaults (camelCase names), enums as strings, and `AllowOutOfOrderMetadataProperties` on. Change them, or set your
+own:
+
+```csharp
+builder.Services.AddPgmq(o => o.JsonSerializerOptions.Converters.Add(new MoneyConverter())); // add to the defaults
+
+builder.Services.AddPgmq(o => o.JsonSerializerOptions = myOptions);                          // replace them
+```
+
+Every host on the same queues needs the same options. A `PgmqPublisher` built by hand takes them as its last
+constructor argument.
+
+PGMQ keeps a message as `jsonb`, which stores an object's keys in its own order, so the `$type` of a
+`[JsonPolymorphic]` type (and the `$id` of a preserved reference) does not come back first. The defaults read it
+wherever it is; options of your own need `AllowOutOfOrderMetadataProperties = true` for that.
 
 ## Connections
 

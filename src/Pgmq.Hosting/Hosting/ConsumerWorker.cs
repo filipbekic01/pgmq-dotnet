@@ -803,7 +803,7 @@ internal sealed class ConsumerWorker(
     private async Task DispatchAsync(ConsumerRegistration consumer, QueueMessage message,
         MessageHeaders headers, Type messageType, Outbox outbox, CancellationToken cancellationToken)
     {
-        object body = MessageSerializer.Deserialize(message.Body!, messageType);
+        object body = publisher.Serializer.Deserialize(message.Body!, messageType);
 
         // A failed attempt counts as a redelivery, as does an explicit RedeliverAsync (which writes a new message with
         // the count in its headers, so its reads start again from one).

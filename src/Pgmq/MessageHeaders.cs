@@ -129,17 +129,27 @@ internal static class MessageNames
 }
 
 /// <summary>The one JSON shape messages are written and read in.</summary>
-internal static class MessageSerializer
+internal sealed class MessageSerializer(JsonSerializerOptions options)
 {
-    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    /// <summary>The serializer with <see cref="NewDefaultOptions"/>.</summary>
+    public static readonly MessageSerializer Default = new(NewDefaultOptions());
+
+    /// <summary>
+    /// Pgmq's own options, a new instance each time so a caller can change its copy: web defaults (camelCase names),
+    /// enums as strings, and metadata properties read wherever they are in the object. PGMQ keeps a message as
+    /// <c>jsonb</c>, which stores an object's keys in its own order, so a polymorphic type's discriminator does not
+    /// come back first.
+    /// </summary>
+    public static JsonSerializerOptions NewDefaultOptions() => new(JsonSerializerDefaults.Web)
     {
+        AllowOutOfOrderMetadataProperties = true,
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string Serialize(object message, Type messageType)
-        => JsonSerializer.Serialize(message, messageType, Options);
+    public string Serialize(object message, Type messageType)
+        => JsonSerializer.Serialize(message, messageType, options);
 
-    public static object Deserialize(string json, Type messageType)
-        => JsonSerializer.Deserialize(json, messageType, Options)
+    public object Deserialize(string json, Type messageType)
+        => JsonSerializer.Deserialize(json, messageType, options)
            ?? throw new JsonException($"A message of type {messageType.FullName} deserialized to null.");
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Pgmq.Tests;
@@ -23,6 +24,20 @@ public sealed class PublisherTests
         Assert.All(_sender.Sends, s => Assert.Equal("""{"id":7}""", s.Body));
         Assert.All(_sender.Sends, s => Assert.Equal(typeof(Ping).FullName, s.Headers["message-type"]));
         Assert.All(_sender.Sends, s => Assert.Null(s.DeliverAt));
+    }
+
+    [Fact]
+    public async Task A_publisher_with_its_own_serializer_options_Should_write_bodies_with_them()
+    {
+        _topology.Subscribe(typeof(Ping), "first");
+        PgmqPublisher publisher = new(_sender, _topology, NullLogger<PgmqPublisher>.Instance,
+            serializer: new(new() { PropertyNamingPolicy = JsonNamingPolicy.KebabCaseUpper }));
+
+        await publisher.PublishAsync(new Ping(7), Ct);
+        await publisher.PublishBatchAsync([new Ping(8)], Ct);
+
+        Assert.Equal("""{"ID":7}""", _sender.Sends.Single().Body);
+        Assert.Equal(["""{"ID":8}"""], _sender.Batches.Single().Bodies);
     }
 
     [Fact]

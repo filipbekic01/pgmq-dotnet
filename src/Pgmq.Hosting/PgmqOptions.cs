@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 
@@ -35,6 +36,22 @@ public sealed class PgmqOptions
     /// true. Not with <see cref="ConnectionString"/>, which is used for them already.
     /// </summary>
     public string? DedicatedConnectionString { get; set; }
+
+    /// <summary>
+    /// How messages are written and read as JSON. It starts as Pgmq's own options: web defaults (camelCase names),
+    /// enums as strings, and <see cref="JsonSerializerOptions.AllowOutOfOrderMetadataProperties"/> on. Change them, or
+    /// set your own:
+    /// <code>
+    /// builder.Services.AddPgmq(o => o.JsonSerializerOptions.Converters.Add(new MoneyConverter()));
+    /// </code>
+    /// Every host that publishes to or consumes from the same queues needs the same options. PGMQ keeps a message as
+    /// <c>jsonb</c>, which stores an object's keys in its own order, so options of your own that read polymorphic
+    /// types (<c>[JsonPolymorphic]</c>) or preserved references need
+    /// <see cref="JsonSerializerOptions.AllowOutOfOrderMetadataProperties"/> too: the <c>$type</c> a message was
+    /// written with first does not come back first. Topic and consumer filters match the body as it is written, so
+    /// they follow a changed naming policy.
+    /// </summary>
+    public JsonSerializerOptions JsonSerializerOptions { get; set; } = MessageSerializer.NewDefaultOptions();
 
     /// <summary>
     /// Run the registered consumers in this host. Turn off for a host that only publishes: it still knows every
@@ -227,6 +244,11 @@ public sealed class PgmqOptions
 
     internal void Validate()
     {
+        if (JsonSerializerOptions is null)
+        {
+            throw new InvalidOperationException($"{nameof(JsonSerializerOptions)} cannot be null.");
+        }
+
         if (ConnectionString is null == (DataSource is null))
         {
             throw new InvalidOperationException($"Set exactly one of {nameof(ConnectionString)} and {nameof(DataSource)}.");
