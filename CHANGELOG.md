@@ -5,6 +5,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-03
+
 ### Added
 
 - `PgmqOptions.JsonSerializerOptions`: how messages are written and read as JSON. It starts as Pgmq's own options,
