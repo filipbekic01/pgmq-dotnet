@@ -5,6 +5,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `PgmqOptions.DrainSignal`: a token of the application, resolved from its services, that ends the shutdown drain.
+  Once shutdown has started, running consumers are cancelled when it fires or when `DrainGrace` runs out, whichever
+  comes first, and their messages go back to the queue as before. It lets consumers stop on the application's own
+  shutdown clock, for example the one that cancels its HTTP requests; set `DrainGrace` to `Timeout.InfiniteTimeSpan`
+  to follow the token alone.
+
 ## [2.7.0] - 2026-12-03
 
 ### Added

@@ -191,6 +191,58 @@ public sealed class TransportTests(PgmqFixture db) : IClassFixture<PgmqFixture>
     }
 
     [Fact]
+    public async Task On_shutdown_the_drain_signal_Should_end_the_drain_and_release()
+    {
+        using CancellationTokenSource signal = new();
+        TransportHarness harness = await StartAsync(o =>
+        {
+            o.DrainGrace = Timeout.InfiniteTimeSpan;
+            o.DrainSignal = _ => signal.Token;
+        }, typeof(HangingConsumer));
+        await harness.Bus.PublishAsync(new HangingMessage(HonoursToken: true), Ct);
+        await Eventually.HoldsAsync(() => _probe.Deliveries.Count == 1, Within, "running");
+
+        // No grace limit and no signal yet: the consumer keeps running and the stop waits for it.
+        Task stop = harness.StopAsync();
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        Assert.False(stop.IsCompleted);
+        Assert.Equal(0, (await harness.Queues.GetMetricsAsync("t_hanging", Ct)).VisibleLength);
+
+        signal.Cancel();
+        await stop.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        // Cancelled for shutdown, not failed: back on the queue, not archived.
+        Assert.Equal(1, (await harness.Queues.GetMetricsAsync("t_hanging", Ct)).VisibleLength);
+        Assert.Equal(0, await db.ArchivedAsync("t_hanging"));
+        await harness.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_drain_signal_before_shutdown_Should_leave_running_consumers_alone_until_shutdown_starts()
+    {
+        using CancellationTokenSource signal = new();
+        TransportHarness harness = await StartAsync(o =>
+        {
+            o.DrainGrace = Timeout.InfiniteTimeSpan;
+            o.DrainSignal = _ => signal.Token;
+        }, typeof(HangingConsumer));
+        await harness.Bus.PublishAsync(new HangingMessage(HonoursToken: true), Ct);
+        await Eventually.HoldsAsync(() => _probe.Deliveries.Count == 1, Within, "running");
+
+        signal.Cancel();
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        Assert.Equal(0, (await harness.Queues.GetMetricsAsync("t_hanging", Ct)).VisibleLength);
+        Assert.Single(_probe.Deliveries);
+
+        // Shutdown finds the signal already fired: no drain at all, the message goes straight back.
+        Stopwatch stopping = Stopwatch.StartNew();
+        await harness.StopAsync();
+        Assert.True(stopping.Elapsed < TimeSpan.FromSeconds(5), $"stop took {stopping.Elapsed}");
+        Assert.Equal(1, (await harness.Queues.GetMetricsAsync("t_hanging", Ct)).VisibleLength);
+        await harness.DisposeAsync();
+    }
+
+    [Fact]
     public async Task A_scheduled_publish_Should_arrive_after_its_delay_and_not_before()
     {
         await using TransportHarness harness = await StartAsync(typeof(FanOutFirstConsumer));
