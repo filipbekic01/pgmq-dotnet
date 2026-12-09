@@ -36,8 +36,8 @@ Everything the [README](../README.md) leaves out: behavior, PGMQ feature support
 - **Timeouts.** A consumer past its timeout has its token cancelled and its message archived. One that ignores the
   token cannot be stopped: it is abandoned, and keeps its slot until it ends, so a queue never runs more consumers
   than its concurrency. A queue whose every slot is held that way reads nothing and is reported as stalled.
-- **Graceful shutdown.** Reading stops, running consumers get `DrainGrace` to finish (or until `DrainSignal`, a token
-  of your application, fires), and what stops on cancellation goes straight back to the queue.
+- **Graceful shutdown.** Reading stops, running consumers get `DrainGrace` to finish, and what stops on cancellation
+  goes straight back to the queue.
 - **Survival.** A failed read loop restarts itself. `PgmqStatus.StalledQueues` and the health check report a loop
   that went quiet.
 - **Telemetry.** Traces, metrics and logs through the .NET diagnostics APIs, following the OpenTelemetry messaging
@@ -261,7 +261,6 @@ the version in `PgmqMigrator.EmbeddedVersion`. `PgmqMigrator` can also be used w
 | `MaxAttempts` | `5` | Reads of a message that never finished (crash or shutdown) before it is archived without running. |
 | `Lease` / `RenewEvery` | 30 s / 10 s | |
 | `DrainGrace` / `AbandonAfter` | 20 s / 30 s | |
-| `DrainSignal` | `null` | A token of your application that ends the drain once shutdown has started, if it fires before `DrainGrace` runs out. |
 | `MaxIdleDelay` | 5 s | How often the sweeper looks for work while notifications are live: the most a delayed or released message waits. |
 | `MinIdleDelay` | 200 ms | How often the sweeper looks for work while notifications are not live, backing off to about 1 s. |
 | `MaxConcurrentReads` | `1` | Reads at once across every queue in the host; raise it for throughput. See [Connections](#connections). |

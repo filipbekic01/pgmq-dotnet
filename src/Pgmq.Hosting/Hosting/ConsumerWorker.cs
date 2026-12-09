@@ -35,8 +35,8 @@ namespace Pgmq.Hosting;
 /// </para>
 /// <para>
 /// <b>Shutdown.</b> Reading stops at once, and a message read but not yet started goes back to the queue. Running
-/// consumers get <see cref="PgmqOptions.DrainGrace"/> to finish (less, if <see cref="PgmqOptions.DrainSignal"/> fires or
-/// the host's shutdown timeout runs out first), then their token is cancelled and what stops on it, with whatever exception, goes straight back to the queue. One
+/// consumers get <see cref="PgmqOptions.DrainGrace"/> to finish (less, if the host's shutdown timeout runs out first),
+/// then their token is cancelled and what stops on it, with whatever exception, goes straight back to the queue. One
 /// that still does not stop is left to the host's shutdown timeout; its lease lapses and the message comes back.
 /// </para>
 /// <para>
@@ -72,7 +72,6 @@ internal sealed class ConsumerWorker(
     ConsumerRegistry registry,
     PgmqPublisher publisher,
     IServiceScopeFactory scopeFactory,
-    IServiceProvider services,
     PgmqOptions options,
     PgmqStatus status,
     PgmqDatabase database,
@@ -100,10 +99,7 @@ internal sealed class ConsumerWorker(
     /// <summary>How many of <see cref="SettleRetries"/> a write still gets once shutdown cancelled the consumers.</summary>
     private const int SettleRetriesOnShutdown = 3;
 
-    /// <summary>
-    /// Cancelled <see cref="PgmqOptions.DrainGrace"/> after shutdown starts, or when <see cref="PgmqOptions.DrainSignal"/>
-    /// fires once it has: the token running consumers see.
-    /// </summary>
+    /// <summary>Cancelled <see cref="PgmqOptions.DrainGrace"/> after shutdown starts: the token running consumers see.</summary>
     private readonly CancellationTokenSource _abort = new();
 
     private readonly ConcurrentDictionary<string, QueueState> _queues = new();
@@ -171,28 +167,8 @@ internal sealed class ConsumerWorker(
         }
 
         _stopping = stoppingToken;
-
-        // Each callback runs after its own token is cancelled, so whichever comes second sees the other: a signal that
-        // fired before shutdown is acted on when shutdown starts, and one that fires during the drain ends it then.
-        CancellationToken drainSignal = options.DrainSignal?.Invoke(services) ?? CancellationToken.None;
-        await using CancellationTokenRegistration onStop = stoppingToken.Register(() =>
-        {
-            if (drainSignal.IsCancellationRequested)
-            {
-                _abort.Cancel();
-            }
-            else
-            {
-                _abort.CancelAfter(options.DrainGrace);
-            }
-        });
-        await using CancellationTokenRegistration onDrainSignal = drainSignal.Register(() =>
-        {
-            if (stoppingToken.IsCancellationRequested)
-            {
-                _abort.Cancel();
-            }
-        });
+        await using CancellationTokenRegistration onStop =
+            stoppingToken.Register(() => _abort.CancelAfter(options.DrainGrace));
 
         foreach (ConsumerRegistration consumer in registry.Consumers)
         {

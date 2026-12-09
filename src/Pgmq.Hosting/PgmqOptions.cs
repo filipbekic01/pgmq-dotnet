@@ -137,20 +137,6 @@ public sealed class PgmqOptions
     public TimeSpan DrainGrace { get; set; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// A token of the application that ends the drain: once shutdown has started, running consumers are cancelled when
-    /// it fires, or when <see cref="DrainGrace"/> runs out, whichever comes first. One that fired before shutdown
-    /// cancels them as soon as shutdown starts. Resolved from the application's services when the worker starts, so
-    /// the drain can follow the application's own shutdown clock, such as the one that cancels its HTTP requests. Set
-    /// <see cref="DrainGrace"/> to <see cref="Timeout.InfiniteTimeSpan"/> to follow the token alone. A consumer it
-    /// cancels is stopped for shutdown like one <see cref="DrainGrace"/> cancels: its message goes back to the queue.
-    /// <code>
-    /// options.DrainGrace = Timeout.InfiniteTimeSpan;
-    /// options.DrainSignal = sp => sp.GetRequiredService&lt;ShutdownGrace&gt;().Token;
-    /// </code>
-    /// </summary>
-    public Func<IServiceProvider, CancellationToken>? DrainSignal { get; set; }
-
-    /// <summary>
     /// How often the sweeper looks for work while some queue's insert notifications are not live (the listener is
     /// down or reconnecting, notifications are off, or the database refused the trigger): first after this long, then
     /// doubling up to about 1 s (never above <see cref="MaxIdleDelay"/>). Latency stays near a second on one

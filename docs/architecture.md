@@ -79,8 +79,8 @@ order. pgmq itself holds back a group while one of its messages is invisible.
 Timeouts cancel the consumer's token; a consumer that ignores it is abandoned after `AbandonAfter` and its message
 archived, but it keeps its slot until it ends, since nothing can stop it: a queue's concurrency bounds the consumers
 that run, not the messages that are leased. A queue with every slot held that way is reported as stalled.
-On shutdown the loops stop reading, running consumers get `DrainGrace` (cut short if `DrainSignal` fires), and a
-message that stops on cancellation is made visible again at once.
+On shutdown the loops stop reading, running consumers get `DrainGrace`, and a message that stops on cancellation is
+made visible again at once.
 
 ## Intentions
 
