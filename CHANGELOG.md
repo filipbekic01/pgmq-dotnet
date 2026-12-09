@@ -5,6 +5,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-09
+
 ### Removed
 
 - `PgmqOptions.DrainSignal`, added in 2.8.0. Running consumers stop on `DrainGrace` and the host's shutdown timeout
